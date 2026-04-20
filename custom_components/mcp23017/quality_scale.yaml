@@ -1,0 +1,100 @@
+# MCP23017 Integration — HA Integration Quality Scale status
+
+rules:
+  # ------------------------------------------------------------------ BRONZE
+  action-setup:
+    status: exempt
+    comment: No services.
+  appropriate-polling: done
+  brands:
+    status: todo
+  common-modules:
+    status: todo
+    comment: No coordinator.py yet — driver runs its own polling thread.
+  config-flow: done
+  config-flow-test-coverage:
+    status: todo
+  dependency-transparency: done
+  docs-actions:
+    status: exempt
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions:
+    status: todo
+  entity-event-setup:
+    status: exempt
+  entity-unique-id: done
+  has-entity-name:
+    status: todo
+    comment: Entity naming uses user-defined pin names; has_entity_name would break existing installs.
+  runtime-data:
+    status: todo
+    comment: Still uses hass.data[DOMAIN]; refactor pending.
+  test-before-configure: done
+  test-before-setup:
+    status: todo
+  unique-config-entry: done
+
+  # ------------------------------------------------------------------ SILVER
+  action-exceptions:
+    status: exempt
+  config-entry-unloading: done
+  docs-configuration-parameters: done
+  docs-installation-parameters: done
+  entity-unavailable:
+    status: todo
+  integration-owner: done
+  log-when-unavailable:
+    status: todo
+  parallel-updates:
+    status: todo
+  reauthentication-flow:
+    status: exempt
+  test-coverage:
+    status: todo
+
+  # ------------------------------------------------------------------ GOLD
+  devices: done
+  diagnostics: done
+  discovery:
+    status: exempt
+    comment: I2C scan at 0x20-0x27 possible but manual configuration preferred.
+  discovery-update-info:
+    status: exempt
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations:
+    status: todo
+  docs-supported-devices: done
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+  entity-category: done
+  entity-device-class:
+    status: exempt
+    comment: Generic digital I/O — no specific device class.
+  entity-disabled-by-default:
+    status: exempt
+  entity-translations:
+    status: todo
+  exception-translations:
+    status: exempt
+  icon-translations:
+    status: todo
+  reconfiguration-flow:
+    status: todo
+  repair-issues:
+    status: todo
+  stale-devices:
+    status: todo
+
+  # ------------------------------------------------------------------ PLATINUM
+  async-dependency:
+    status: todo
+    comment: smbus2 is blocking; I/O is dispatched to a dedicated thread.
+  inject-websession:
+    status: exempt
+  strict-typing:
+    status: todo

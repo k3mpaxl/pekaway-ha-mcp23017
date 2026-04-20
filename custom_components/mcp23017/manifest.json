@@ -1,0 +1,13 @@
+{
+  "domain": "mcp23017",
+  "name": "MCP23017 Digital I/O Expander",
+  "version": "2.0.0",
+  "documentation": "https://github.com/k3mpaxl/pekaway-ha-mcp23017",
+  "issue_tracker": "https://github.com/k3mpaxl/pekaway-ha-mcp23017/issues",
+  "codeowners": ["@k3mpaxl"],
+  "config_flow": true,
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "loggers": ["custom_components.mcp23017"],
+  "requirements": ["smbus2>=0.3.0"]
+}
