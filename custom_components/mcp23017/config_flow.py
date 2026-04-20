@@ -7,73 +7,47 @@ from homeassistant.core import callback
 
 from . import i2c_device_exist
 from .const import (
-    CONF_FLOW_PIN_NAME,
-    CONF_FLOW_PIN_NUMBER,
-    CONF_FLOW_PLATFORM,
+    CONF_HW_SYNC,
     CONF_I2C_ADDRESS,
     CONF_INVERT_LOGIC,
     CONF_PULL_MODE,
-    CONF_HW_SYNC,
+    DEFAULT_HW_SYNC,
     DEFAULT_I2C_ADDRESS,
     DEFAULT_INVERT_LOGIC,
     DEFAULT_PULL_MODE,
-    DEFAULT_HW_SYNC,
     DOMAIN,
     MODE_DOWN,
     MODE_UP,
 )
 
-PLATFORMS = ["binary_sensor", "switch"]
-
 
 class Mcp23017ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """MCP23017 config flow."""
 
-    VERSION = 1
-
-    def _title(self, user_input):
-        return "0x%02x:pin %d ('%s':%s)" % (
-            user_input[CONF_I2C_ADDRESS],
-            user_input[CONF_FLOW_PIN_NUMBER],
-            user_input[CONF_FLOW_PIN_NAME],
-            user_input[CONF_FLOW_PLATFORM],
-        )
-
-    def _unique_id(self, user_input):
-        return "%s.%d.%d" % (
-            DOMAIN,
-            user_input[CONF_I2C_ADDRESS],
-            user_input[CONF_FLOW_PIN_NUMBER],
-        )
-
-    @staticmethod
-    @callback
-    def async_get_options_flow(config_entry):
-        """Add support for config flow options."""
-        return Mcp23017OptionsFlowHandler(config_entry)
+    VERSION = 2
 
     async def async_step_user(self, user_input=None):
-        """Create a new entity from UI."""
+        """Set up MCP23017 by I2C address."""
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            await self.async_set_unique_id(self._unique_id(user_input))
+            address = user_input[CONF_I2C_ADDRESS]
+
+            await self.async_set_unique_id(f"{DOMAIN}-0x{address:02x}")
             self._abort_if_unique_id_configured()
 
-            if CONF_FLOW_PIN_NAME not in user_input:
-                user_input[CONF_FLOW_PIN_NAME] = "pin 0x%02x:%d" % (
-                    user_input[CONF_I2C_ADDRESS],
-                    user_input[CONF_FLOW_PIN_NUMBER],
-                )
-
-            # Run the blocking I2C presence check in the executor.
             exists = await self.hass.async_add_executor_job(
-                i2c_device_exist, user_input[CONF_I2C_ADDRESS]
+                i2c_device_exist, address
             )
             if exists:
                 return self.async_create_entry(
-                    title=self._title(user_input),
-                    data=user_input,
+                    title=f"MCP23017 @ 0x{address:02x}",
+                    data={CONF_I2C_ADDRESS: address},
+                    options={
+                        CONF_INVERT_LOGIC: DEFAULT_INVERT_LOGIC,
+                        CONF_PULL_MODE: DEFAULT_PULL_MODE,
+                        CONF_HW_SYNC: DEFAULT_HW_SYNC,
+                    },
                 )
             errors["base"] = "invalid_address"
 
@@ -84,18 +58,16 @@ class Mcp23017ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     vol.Required(
                         CONF_I2C_ADDRESS, default=DEFAULT_I2C_ADDRESS
                     ): vol.All(vol.Coerce(int), vol.Range(min=0, max=127)),
-                    vol.Required(CONF_FLOW_PIN_NUMBER, default=0): vol.All(
-                        vol.Coerce(int), vol.Range(min=0, max=15)
-                    ),
-                    vol.Required(
-                        CONF_FLOW_PLATFORM,
-                        default=PLATFORMS[0],
-                    ): vol.In(PLATFORMS),
-                    vol.Optional(CONF_FLOW_PIN_NAME): str,
                 }
             ),
             errors=errors,
         )
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        """Add support for config flow options."""
+        return Mcp23017OptionsFlowHandler(config_entry)
 
 
 class Mcp23017OptionsFlowHandler(config_entries.OptionsFlow):
@@ -106,37 +78,26 @@ class Mcp23017OptionsFlowHandler(config_entries.OptionsFlow):
         self.config_entry = config_entry
 
     async def async_step_init(self, user_input=None):
-        """Manage entity options."""
-
+        """Manage device options."""
         if user_input is not None:
-
             return self.async_create_entry(title="", data=user_input)
 
-        data_schema = vol.Schema(
-            {
-                vol.Optional(
-                    CONF_INVERT_LOGIC,
-                    default=self.config_entry.options.get(
-                        CONF_INVERT_LOGIC, DEFAULT_INVERT_LOGIC
-                    ),
-                ): bool,
-            }
-        )
-        if self.config_entry.data[CONF_FLOW_PLATFORM] == "binary_sensor":
-            data_schema = data_schema.extend(
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
                 {
+                    vol.Optional(
+                        CONF_INVERT_LOGIC,
+                        default=self.config_entry.options.get(
+                            CONF_INVERT_LOGIC, DEFAULT_INVERT_LOGIC
+                        ),
+                    ): bool,
                     vol.Optional(
                         CONF_PULL_MODE,
                         default=self.config_entry.options.get(
                             CONF_PULL_MODE, DEFAULT_PULL_MODE
                         ),
                     ): vol.In([MODE_UP, MODE_DOWN]),
-                }
-            )
-
-        if self.config_entry.data[CONF_FLOW_PLATFORM] == "switch":
-            data_schema = data_schema.extend(
-                {
                     vol.Optional(
                         CONF_HW_SYNC,
                         default=self.config_entry.options.get(
@@ -144,5 +105,5 @@ class Mcp23017OptionsFlowHandler(config_entries.OptionsFlow):
                         ),
                     ): bool,
                 }
-            )
-        return self.async_show_form(step_id="init", data_schema=data_schema)
+            ),
+        )

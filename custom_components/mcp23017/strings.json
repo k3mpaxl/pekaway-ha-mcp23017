@@ -2,43 +2,36 @@
   "config": {
     "step": {
       "user": {
-        "title": "Define new MCP23017 entity",
-        "description": "Configure an individual pin of a MCP23017 I/O expander.",
+        "title": "MCP23017 I/O Expander",
+        "description": "Set up the MCP23017 I/O expander. All 16 pins will be configured automatically: pins 0\u20137 as inputs (binary sensors) and pins 8\u201315 as outputs (relay switches). You can rename or disable individual entities after setup.",
         "data": {
-          "i2c_address": "I2C address",
-          "platform": "Platform",
-          "pin_number": "Pin number",
-          "pin_name": "Pin name"
+          "i2c_address": "I\u00b2C address"
         },
         "data_description": {
-          "i2c_address": "I2C address of the MCP23017 chip (0x20-0x27).",
-          "platform": "Whether this pin should behave as a binary sensor or a switch.",
-          "pin_number": "GPIO pin number on the chip (0-15).",
-          "pin_name": "Friendly name for this pin (optional)."
+          "i2c_address": "Decimal address of the MCP23017 chip (default 32 = 0x20)."
         }
       }
     },
     "abort": {
-      "already_configured": "[%key:common::config_flow::abort::already_configured_device%]",
-      "cannot_create": "Unable to create MCP23017 device with specified parameters."
+      "already_configured": "[%key:common::config_flow::abort::already_configured_device%]"
     },
     "error": {
-      "invalid_address": "Invalid I2C address — no MCP23017 found at that address."
+      "invalid_address": "No MCP23017 found at this I\u00b2C address. Check the wiring and ensure the i2c-dev kernel module is loaded (see README)."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "MCP23017 entity properties",
+        "title": "MCP23017 Options",
         "data": {
-          "invert_logic": "Invert logic",
-          "pull_mode": "Pull mode",
-          "hw_sync": "Initial value from hardware"
+          "invert_logic": "Invert input logic (active-low)",
+          "pull_mode": "Input pull mode",
+          "hw_sync": "Read relay state from hardware on startup"
         },
         "data_description": {
-          "invert_logic": "Invert the logic of this pin (high = off).",
-          "pull_mode": "Internal pull-up/none on this pin (binary sensors only).",
-          "hw_sync": "Read current hardware state on Home Assistant start (switches only)."
+          "invert_logic": "Enable for active-low inputs (default for VAN PI CORE).",
+          "pull_mode": "Internal pull resistor for input pins.",
+          "hw_sync": "When enabled, relay states are restored from hardware after a restart."
         }
       }
     }

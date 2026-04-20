@@ -1,194 +1,108 @@
-"""Platform for mcp23017-based switch."""
+"""Platform for MCP23017 switches (pins 8-15)."""
 
-import functools
 import logging
 
-from . import async_get_or_create
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.helpers.device_registry import DeviceEntryType
-from homeassistant.core import callback
 
 from .const import (
-    CONF_FLOW_PIN_NAME,
-    CONF_FLOW_PIN_NUMBER,
-    CONF_I2C_ADDRESS,
-    CONF_INVERT_LOGIC,
     CONF_HW_SYNC,
-    DEFAULT_INVERT_LOGIC,
+    CONF_I2C_ADDRESS,
     DEFAULT_HW_SYNC,
     DOMAIN,
+    NUM_INPUTS,
+    NUM_OUTPUTS,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    """Set up a MCP23017 switch entry."""
+    """Set up MCP23017 switch entities for pins 8-15."""
+    i2c_address = config_entry.data[CONF_I2C_ADDRESS]
+    component = hass.data[DOMAIN].get(i2c_address)
+    if not component:
+        return
 
-    switch_entity = MCP23017Switch(hass, config_entry)
-    switch_entity.device = await async_get_or_create(
-        hass, config_entry, switch_entity
-    )
+    hw_sync = config_entry.options.get(CONF_HW_SYNC, DEFAULT_HW_SYNC)
 
-    if await hass.async_add_executor_job(switch_entity.configure_device):
-        async_add_entities([switch_entity])
+    entities = [
+        MCP23017Switch(component, i2c_address, pin, hw_sync)
+        for pin in range(NUM_INPUTS, NUM_INPUTS + NUM_OUTPUTS)
+    ]
+    async_add_entities(entities)
 
 
 class MCP23017Switch(SwitchEntity):
-    """Represent a switch that uses MCP23017."""
+    """Switch for an MCP23017 output pin."""
 
-    def __init__(self, hass, config_entry):
-        """Initialize the MCP23017 switch."""
-        self._device = None
-        self._state = None
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_icon = "mdi:electric-switch"
 
-        self._i2c_address = config_entry.data[CONF_I2C_ADDRESS]
-        self._pin_name = config_entry.data[CONF_FLOW_PIN_NAME]
-        self._pin_number = config_entry.data[CONF_FLOW_PIN_NUMBER]
+    def __init__(self, component, i2c_address, pin, hw_sync):
+        """Initialize the switch."""
+        self._component = component
+        self._i2c_address = i2c_address
+        self._pin = pin
+        self._hw_sync = hw_sync
+        self._state = False
 
-        # Get invert_logic from config flow (options) or import (data)
-        self._invert_logic = config_entry.options.get(
-            CONF_INVERT_LOGIC,
-            config_entry.data.get(
-                CONF_INVERT_LOGIC,
-                DEFAULT_INVERT_LOGIC
-            )
-        )
-
-        # Get hw_sync from config flow (options) or import (data)
-        self._hw_sync = config_entry.options.get(
-            CONF_HW_SYNC,
-            config_entry.data.get(
-                CONF_HW_SYNC,
-                DEFAULT_HW_SYNC
-            )
-        )
-
-        # Create or update option values for switch platform
-        hass.config_entries.async_update_entry(
-            config_entry,
-            options={
-                CONF_INVERT_LOGIC: self._invert_logic,
-                CONF_HW_SYNC: self._hw_sync,
-            },
-        )
-
-        # Subscribe to updates of config entry options
-        self._unsubscribe_update_listener = config_entry.add_update_listener(
-            self.async_config_update
-        )
-
-        _LOGGER.info(
-            "%s(pin %d:'%s') created",
-            type(self).__name__,
-            self._pin_number,
-            self._pin_name,
-        )
-
-    @property
-    def icon(self):
-        """Return device icon for this entity."""
-        return "mdi:chip"
-
-    @property
-    def unique_id(self):
-        """Return a unique_id for this entity."""
-        return f"{self._device.unique_id}-0x{self._pin_number:02x}"
-
-    @property
-    def name(self):
-        """Return the name of the switch."""
-        return self._pin_name
+        self._attr_name = f"Relay {pin - NUM_INPUTS + 1}"
+        self._attr_unique_id = f"{component.unique_id}-0x{pin:02x}"
 
     @property
     def is_on(self):
-        """Return true if device is on."""
+        """Return true if the switch is on."""
         return self._state
 
     @property
     def pin(self):
-        """Return the pin number of the entity."""
-        return self._pin_number
+        """Return the pin number."""
+        return self._pin
 
     @property
     def address(self):
-        """Return the i2c address of the entity."""
+        """Return the I2C address."""
         return self._i2c_address
 
     @property
     def device_info(self):
-        """Device info."""
-        return {
-            "identifiers": {(DOMAIN, self._i2c_address)},
-            "manufacturer": "Microchip",
-            "model": "MCP23017",
-            "entry_type": DeviceEntryType.SERVICE,
-        }
+        """Return device info."""
+        return {"identifiers": {(DOMAIN, self._i2c_address)}}
 
-    @property
-    def device(self):
-        """Get device property."""
-        return self._device
+    async def async_added_to_hass(self):
+        """Register with the MCP23017 component."""
+        await self.hass.async_add_executor_job(self._configure)
 
-    @device.setter
-    def device(self, value):
-        """Set device property."""
-        self._device = value
+    async def async_will_remove_from_hass(self):
+        """Unregister from the MCP23017 component."""
+        await self.hass.async_add_executor_job(
+            self._component.unregister_entity, self._pin
+        )
+
+    def _configure(self):
+        """Configure the pin as output and register with the hardware."""
+        if not self._hw_sync:
+            self._component.set_pin_value(self._pin, False)
+        self._component.set_input(self._pin, False)
+        self._state = self._component.get_pin_value(self._pin)
+        self._component.register_entity(self)
 
     async def async_turn_on(self, **kwargs):
-        """Turn the device on."""
+        """Turn the relay on."""
         await self.hass.async_add_executor_job(
-            functools.partial(
-                self._device.set_pin_value, self._pin_number, not self._invert_logic
-            )
+            self._component.set_pin_value, self._pin, True
         )
         self._state = True
-        self.schedule_update_ha_state()
+        self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs):
-        """Turn the device off."""
+        """Turn the relay off."""
         await self.hass.async_add_executor_job(
-            functools.partial(
-                self._device.set_pin_value, self._pin_number, self._invert_logic
-            )
+            self._component.set_pin_value, self._pin, False
         )
         self._state = False
-        self.schedule_update_ha_state()
-
-    @callback
-    async def async_config_update(self, hass, config_entry):
-        """Handle update from config entry options."""
-        self._invert_logic = config_entry.options[CONF_INVERT_LOGIC]
-        await hass.async_add_executor_job(
-            functools.partial(
-                self._device.set_pin_value,
-                self._pin_number,
-                self._state ^ self._invert_logic,
-            )
-        )
-        self.async_schedule_update_ha_state()
+        self.async_write_ha_state()
 
     def unsubscribe_update_listener(self):
-        """Remove listener from config entry options."""
-        self._unsubscribe_update_listener()
-
-    # Sync functions executed outside of hass async loop.
-
-    def configure_device(self):
-        """Attach instance to a device on the given address and configure it.
-
-        This function should be called from the thread pool as it contains blocking functions.
-
-        Return True when successful.
-        """
-        if self.device:
-            # Reset pin value when HW sync is not required
-            if not self._hw_sync:
-                self._device.set_pin_value(self._pin_number, self._invert_logic)
-            # Configure entity as output for a switch
-            self._device.set_input(self._pin_number, False)
-            self._state = self._device.get_pin_value(self._pin_number) ^ self._invert_logic
-
-            return True
-
-        return False
+        """No-op (required by MCP23017.unregister_entity)."""

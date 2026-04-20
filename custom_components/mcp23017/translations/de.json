@@ -1,0 +1,39 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "MCP23017 I/O Expander",
+        "description": "Den MCP23017 I/O-Expander einrichten. Alle 16 Pins werden automatisch konfiguriert: Pins 0\u20137 als Eing\u00e4nge (Bin\u00e4rsensoren) und Pins 8\u201315 als Ausg\u00e4nge (Relais-Schalter). Einzelne Entit\u00e4ten k\u00f6nnen nach der Einrichtung umbenannt oder deaktiviert werden.",
+        "data": {
+          "i2c_address": "I\u00b2C-Adresse"
+        },
+        "data_description": {
+          "i2c_address": "Dezimale Adresse des MCP23017-Chips (Standard 32 = 0x20)."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Dieses Ger\u00e4t ist bereits konfiguriert."
+    },
+    "error": {
+      "invalid_address": "Kein MCP23017 an dieser I\u00b2C-Adresse gefunden. Pr\u00fcfe die Verkabelung und ob das i2c-dev Kernelmodul geladen ist (siehe README)."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "MCP23017 Optionen",
+        "data": {
+          "invert_logic": "Eingangslogik invertieren (Active-Low)",
+          "pull_mode": "Pull-Modus der Eing\u00e4nge",
+          "hw_sync": "Relais-Status beim Start von Hardware lesen"
+        },
+        "data_description": {
+          "invert_logic": "Aktivieren f\u00fcr Active-Low-Eing\u00e4nge (Standard f\u00fcr VAN PI CORE).",
+          "pull_mode": "Interner Pull-Widerstand f\u00fcr Eingangs-Pins.",
+          "hw_sync": "Wenn aktiviert, werden Relais-Zust\u00e4nde nach einem Neustart von der Hardware wiederhergestellt."
+        }
+      }
+    }
+  }
+}

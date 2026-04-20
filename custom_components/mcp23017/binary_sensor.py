@@ -1,17 +1,10 @@
-"""Platform for mcp23017-based binary_sensor."""
+"""Platform for MCP23017 binary sensors (pins 0-7)."""
 
-import asyncio
-import functools
 import logging
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
-from homeassistant.helpers.device_registry import DeviceEntryType
-from . import async_get_or_create
-from homeassistant.core import callback
 
 from .const import (
-    CONF_FLOW_PIN_NAME,
-    CONF_FLOW_PIN_NUMBER,
     CONF_I2C_ADDRESS,
     CONF_INVERT_LOGIC,
     CONF_PULL_MODE,
@@ -19,171 +12,90 @@ from .const import (
     DEFAULT_PULL_MODE,
     DOMAIN,
     MODE_UP,
+    NUM_INPUTS,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    """Set up a MCP23017 binary_sensor entry."""
+    """Set up MCP23017 binary sensor entities for pins 0-7."""
+    i2c_address = config_entry.data[CONF_I2C_ADDRESS]
+    component = hass.data[DOMAIN].get(i2c_address)
+    if not component:
+        return
 
-    binary_sensor_entity = MCP23017BinarySensor(hass, config_entry)
-    binary_sensor_entity.device = await async_get_or_create(
-        hass, config_entry, binary_sensor_entity
-    )
+    invert = config_entry.options.get(CONF_INVERT_LOGIC, DEFAULT_INVERT_LOGIC)
+    pull_mode = config_entry.options.get(CONF_PULL_MODE, DEFAULT_PULL_MODE)
 
-    if await hass.async_add_executor_job(binary_sensor_entity.configure_device):
-        async_add_entities([binary_sensor_entity])
+    entities = [
+        MCP23017BinarySensor(component, i2c_address, pin, invert, pull_mode)
+        for pin in range(NUM_INPUTS)
+    ]
+    async_add_entities(entities)
 
 
 class MCP23017BinarySensor(BinarySensorEntity):
-    """Represent a binary sensor that uses MCP23017."""
+    """Binary sensor for an MCP23017 input pin."""
 
-    def __init__(self, hass, config_entry):
-        """Initialize the MCP23017 binary sensor."""
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_icon = "mdi:electric-switch"
+
+    def __init__(self, component, i2c_address, pin, invert_logic, pull_mode):
+        """Initialize the binary sensor."""
+        self._component = component
+        self._i2c_address = i2c_address
+        self._pin = pin
+        self._invert_logic = invert_logic
+        self._pull_mode = pull_mode
         self._state = None
-        self._device = None
 
-        self._i2c_address = config_entry.data[CONF_I2C_ADDRESS]
-        self._pin_name = config_entry.data[CONF_FLOW_PIN_NAME]
-        self._pin_number = config_entry.data[CONF_FLOW_PIN_NUMBER]
-
-        # Get invert_logic from config flow (options) or import (data)
-        self._invert_logic = config_entry.options.get(
-            CONF_INVERT_LOGIC,
-            config_entry.data.get(
-                CONF_INVERT_LOGIC,
-                DEFAULT_INVERT_LOGIC
-            )
-        )
-        # Get pull_mode from config flow (options) or import (data)
-        self._pull_mode = config_entry.options.get(
-            CONF_PULL_MODE,
-            config_entry.data.get(
-                CONF_PULL_MODE,
-                DEFAULT_PULL_MODE
-            )
-        )
-
-        # Create or update option values for binary_sensor platform
-        hass.config_entries.async_update_entry(
-            config_entry,
-            options={
-                CONF_INVERT_LOGIC: self._invert_logic,
-                CONF_PULL_MODE: self._pull_mode,
-            },
-        )
-
-        # Subscribe to updates of config entry options.
-        self._unsubscribe_update_listener = config_entry.add_update_listener(
-            self.async_config_update
-        )
-
-        _LOGGER.info(
-            "%s(pin %d:'%s') created",
-            type(self).__name__,
-            self._pin_number,
-            self._pin_name,
-        )
-
-    @property
-    def icon(self):
-        """Return device icon for this entity."""
-        return "mdi:chip"
-
-    @property
-    def unique_id(self):
-        """Return a unique_id for this entity."""
-        return f"{self._device.unique_id}-0x{self._pin_number:02x}"
-
-    @property
-    def should_poll(self):
-        """No polling needed from homeassistant for this entity."""
-        return False
-
-    @property
-    def name(self):
-        """Return the name of the entity."""
-        return self._pin_name
+        self._attr_name = f"Input {pin + 1}"
+        self._attr_unique_id = f"{component.unique_id}-0x{pin:02x}"
 
     @property
     def is_on(self):
-        """Return the state of the entity."""
+        """Return true if the input is active."""
+        if self._state is None:
+            return None
         return self._state != self._invert_logic
 
     @property
     def pin(self):
-        """Return the pin number of the entity."""
-        return self._pin_number
+        """Return the pin number."""
+        return self._pin
 
     @property
     def address(self):
-        """Return the i2c address of the entity."""
+        """Return the I2C address."""
         return self._i2c_address
 
     @property
     def device_info(self):
-        """Device info."""
-        return {
-            "identifiers": {(DOMAIN, self._i2c_address)},
-            "manufacturer": "Microchip",
-            "model": "MCP23017",
-            "entry_type": DeviceEntryType.SERVICE,
-        }
+        """Return device info."""
+        return {"identifiers": {(DOMAIN, self._i2c_address)}}
 
-    @property
-    def device(self):
-        """Get device property."""
-        return self._device
+    async def async_added_to_hass(self):
+        """Register with the MCP23017 component."""
+        await self.hass.async_add_executor_job(self._configure)
 
-    @device.setter
-    def device(self, value):
-        """Set device property."""
-        self._device = value
+    async def async_will_remove_from_hass(self):
+        """Unregister from the MCP23017 component."""
+        await self.hass.async_add_executor_job(
+            self._component.unregister_entity, self._pin
+        )
 
-    @callback
-    async def async_push_update(self, state):
-        """Update the GPIO state."""
-        self._state = state
-        self.async_schedule_update_ha_state()
-
-    @callback
-    async def async_config_update(self, hass, config_entry):
-        """Handle update from config entry options."""
-        self._invert_logic = config_entry.options[CONF_INVERT_LOGIC]
-        if self._pull_mode != config_entry.options[CONF_PULL_MODE]:
-            self._pull_mode = config_entry.options[CONF_PULL_MODE]
-            await hass.async_add_executor_job(
-                functools.partial(
-                    self._device.set_pullup,
-                    self._pin_number,
-                    bool(self._pull_mode == MODE_UP),
-                )
-            )
-        self.async_schedule_update_ha_state()
-
-    def unsubscribe_update_listener(self):
-        """Remove listener from config entry options."""
-        self._unsubscribe_update_listener()
-
-    # Sync functions executed outside of the hass async loop
+    def _configure(self):
+        """Configure the pin as input and register with the hardware."""
+        self._component.set_input(self._pin, True)
+        self._component.set_pullup(self._pin, self._pull_mode == MODE_UP)
+        self._component.register_entity(self)
 
     def push_update(self, state):
-        """Signal a state change and call the async counterpart."""
-        asyncio.run_coroutine_threadsafe(self.async_push_update(state), self.hass.loop)
+        """Handle state update from the polling thread."""
+        self._state = state
+        self.hass.loop.call_soon_threadsafe(self.async_write_ha_state)
 
-    def configure_device(self):
-        """Attach instance to a device on the given address and configure it.
-
-        This function should be called from the thread pool as it contains blocking functions.
-
-        Return True when successful.
-        """
-        if self.device:
-            # Configure entity as input for a binary sensor
-            self._device.set_input(self._pin_number, True)
-            self._device.set_pullup(self._pin_number, bool(self._pull_mode == MODE_UP))
-
-            return True
-
-        return False
+    def unsubscribe_update_listener(self):
+        """No-op (required by MCP23017.unregister_entity)."""

@@ -8,15 +8,18 @@ import time
 
 import smbus2
 
-from homeassistant.const import EVENT_HOMEASSISTANT_START, EVENT_HOMEASSISTANT_STOP
+from homeassistant.const import EVENT_HOMEASSISTANT_START, EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.helpers import device_registry
-from homeassistant.components import persistent_notification
 
 from .const import (
-    CONF_FLOW_PIN_NUMBER,
-    CONF_FLOW_PLATFORM,
+    CONF_HW_SYNC,
     CONF_I2C_ADDRESS,
+    CONF_INVERT_LOGIC,
+    CONF_PULL_MODE,
+    DEFAULT_HW_SYNC,
     DEFAULT_I2C_BUS,
+    DEFAULT_INVERT_LOGIC,
+    DEFAULT_PULL_MODE,
     DEFAULT_SCAN_RATE,
     DOMAIN,
 )
@@ -50,41 +53,33 @@ IOCON_REMAP = 0x0b
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = ["binary_sensor", "switch"]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.SWITCH]
 
 MCP23017_DATA_LOCK = asyncio.Lock()
 
-class SetupEntryStatus:
-    """Class registering the number of outstanding async_setup_entry calls."""
-    def __init__(self):
-        """Initialize call counter."""
-        self.number = 0
-    def __enter__(self):
-        """Increment call counter (with statement)."""
-        self.number +=1
-    def __exit__(self, exc_type, exc_value, exc_tb):
-        """Decrement call counter (with statement)."""
-        self.number -=1
-    def busy(self):
-        """Return True when there is at least one outstanding call"""
-        return self.number != 0
 
-setup_entry_status = SetupEntryStatus()
+def i2c_device_exist(address):
+    """Check if an I2C device exists at the given address."""
+    try:
+        bus = smbus2.SMBus(DEFAULT_I2C_BUS)
+        try:
+            bus.read_byte(address)
+            return True
+        finally:
+            bus.close()
+    except (FileNotFoundError, OSError):
+        return False
 
 
 async def async_setup(hass, config):
     """Set up the component."""
-
-    # hass.data[DOMAIN] stores one entry for each MCP23017 instance using i2c address as a key
     hass.data.setdefault(DOMAIN, {})
 
-    # Callback function to start polling when HA starts
     def start_polling(event):
         for component in hass.data[DOMAIN].values():
             if not component.is_alive():
                 component.start_polling()
 
-    # Callback function to stop polling when HA stops
     def stop_polling(event):
         for component in hass.data[DOMAIN].values():
             if component.is_alive():
@@ -98,116 +93,89 @@ async def async_setup(hass, config):
 
 async def async_setup_entry(hass, config_entry):
     """Set up the MCP23017 from a config entry."""
-
-    # Register this setup instance
-    with setup_entry_status:
-        # Forward entry setup to configured platform
-        await hass.config_entries.async_forward_entry_setups(
-            config_entry, [config_entry.data[CONF_FLOW_PLATFORM]]
-        )
-
-    return True
-
-
-async def async_unload_entry(hass, config_entry):
-    """Unload entity from MCP23017 component and platform."""
-    # Unload related platform (use async_unload_platforms — the newer HA API)
-    unload_ok = await hass.config_entries.async_unload_platforms(
-        config_entry, [config_entry.data[CONF_FLOW_PLATFORM]]
-    )
-    if not unload_ok:
-        return False
-
     i2c_address = config_entry.data[CONF_I2C_ADDRESS]
 
-    # DOMAIN data async mutex
     async with MCP23017_DATA_LOCK:
-        if i2c_address in hass.data[DOMAIN]:
-            component = hass.data[DOMAIN][i2c_address]
-
-            # Unlink entity from component
-            await hass.async_add_executor_job(
-                functools.partial(
-                    component.unregister_entity, config_entry.data[CONF_FLOW_PIN_NUMBER]
-                )
-            )
-
-            # Free component if not linked to any entities
-            if component.has_no_entities:
-                if component.is_alive():
-                    await hass.async_add_executor_job(component.stop_polling)
-                hass.data[DOMAIN].pop(i2c_address)
-
-                _LOGGER.info(
-                    "%s@0x%02x component destroyed",
-                    type(component).__name__,
-                    i2c_address,
-                )
-        else:
-            _LOGGER.warning(
-                "%s@0x%02x component not found, unable to unload entity (pin %d).",
-                f"{DOMAIN}@0x{i2c_address:02x}",
-                i2c_address,
-                config_entry.data[CONF_FLOW_PIN_NUMBER],
-            )
-
-    return True
-
-
-async def async_get_or_create(hass, config_entry, entity):
-    """Get or create a MCP23017 component from entity i2c address."""
-
-    i2c_address = entity.address
-
-    # DOMAIN data async mutex
-    try:
-        async with MCP23017_DATA_LOCK:
-            if i2c_address in hass.data[DOMAIN]:
-                component = hass.data[DOMAIN][i2c_address]
-            else:
-                # Try to create component when it doesn't exist
+        if i2c_address not in hass.data[DOMAIN]:
+            try:
                 component = await hass.async_add_executor_job(
                     functools.partial(MCP23017, DEFAULT_I2C_BUS, i2c_address)
                 )
-                hass.data[DOMAIN][i2c_address] = component
-
-                # Start polling thread if hass is already running
-                if hass.is_running:
-                    component.start_polling()
-
-                # Register a device combining all related entities
-                devices = device_registry.async_get(hass)
-                devices.async_get_or_create(
-                    config_entry_id=config_entry.entry_id,
-                    identifiers={(DOMAIN, i2c_address)},
-                    manufacturer="MicroChip",
-                    model=DOMAIN,
-                    name=f"{DOMAIN}@0x{i2c_address:02x}",
+            except ValueError as err:
+                _LOGGER.error(
+                    "Failed to initialize MCP23017 at 0x%02x: %s",
+                    i2c_address,
+                    err,
                 )
+                return False
 
-            # Link entity to component
-            await hass.async_add_executor_job(
-                functools.partial(component.register_entity, entity)
+            hass.data[DOMAIN][i2c_address] = component
+
+            if hass.is_running:
+                component.start_polling()
+
+            devices = device_registry.async_get(hass)
+            devices.async_get_or_create(
+                config_entry_id=config_entry.entry_id,
+                identifiers={(DOMAIN, i2c_address)},
+                manufacturer="Microchip",
+                model="MCP23017",
+                name=f"MCP23017 @ 0x{i2c_address:02x}",
             )
 
-    except ValueError as error:
-        component = None
-        await hass.config_entries.async_remove(config_entry.entry_id)
-
-        persistent_notification.create(
-            hass,
-            f"Error: Unable to access {DOMAIN}-0x{i2c_address:02x} ({error})",
-            title=f"{DOMAIN} Configuration",
-            notification_id=f"{DOMAIN} notification",
+    # Set default options if not yet set
+    if not config_entry.options:
+        hass.config_entries.async_update_entry(
+            config_entry,
+            options={
+                CONF_INVERT_LOGIC: DEFAULT_INVERT_LOGIC,
+                CONF_PULL_MODE: DEFAULT_PULL_MODE,
+                CONF_HW_SYNC: DEFAULT_HW_SYNC,
+            },
         )
 
-    return component
+    await hass.config_entries.async_forward_entry_setups(config_entry, PLATFORMS)
+
+    config_entry.async_on_unload(
+        config_entry.add_update_listener(_async_options_updated)
+    )
+
+    return True
 
 
-def i2c_device_exist(address):
-    try:
-        smbus2.SMBus(DEFAULT_I2C_BUS).read_byte(address)
-    except (FileNotFoundError, OSError) as error:
+async def _async_options_updated(hass, config_entry):
+    """Handle options update by reloading the entry."""
+    await hass.config_entries.async_reload(config_entry.entry_id)
+
+
+async def async_unload_entry(hass, config_entry):
+    """Unload a config entry."""
+    unload_ok = await hass.config_entries.async_unload_platforms(
+        config_entry, PLATFORMS
+    )
+
+    if unload_ok:
+        i2c_address = config_entry.data[CONF_I2C_ADDRESS]
+        async with MCP23017_DATA_LOCK:
+            if i2c_address in hass.data[DOMAIN]:
+                component = hass.data[DOMAIN].pop(i2c_address)
+                if component.is_alive():
+                    await hass.async_add_executor_job(component.stop_polling)
+                _LOGGER.info(
+                    "MCP23017 @ 0x%02x component destroyed", i2c_address
+                )
+
+    return unload_ok
+
+
+async def async_migrate_entry(hass, config_entry):
+    """Migrate old config entry."""
+    if config_entry.version < 2:
+        _LOGGER.error(
+            "Cannot migrate MCP23017 config entry v%d. "
+            "Please remove and re-add the integration.",
+            config_entry.version,
+        )
         return False
     return True
 
@@ -283,13 +251,11 @@ class MCP23017(threading.Thread):
 
     def _set_register_value(self, register, bit, value):
         """Set MCP23017 {bit} of {register} to {value}."""
-        # Update cache
         cache_old = self._cache[register]
         if value:
             self._cache[register] |= (1 << bit) & 0xFFFF
         else:
             self._cache[register] &= ~(1 << bit) & 0xFFFF
-        # Update device register only if required (minimize # of I2C  transactions)
         if cache_old != self._cache[register]:
             if bit < 8:
                 self[globals()[register + "A"]] = self._cache[register] & 0xFF
@@ -355,16 +321,17 @@ class MCP23017(threading.Thread):
         """Unregister entity from the device."""
         with self:
             entity = self._entities[pin_number]
-            entity.unsubscribe_update_listener()
-            self._entities[pin_number] = None
+            if entity is not None:
+                entity.unsubscribe_update_listener()
+                self._entities[pin_number] = None
 
-            _LOGGER.info(
-                "%s(pin %d:'%s') removed from %s",
-                type(entity).__name__,
-                entity.pin,
-                entity.name,
-                self.unique_id,
-            )
+                _LOGGER.info(
+                    "%s(pin %d:'%s') removed from %s",
+                    type(entity).__name__,
+                    entity.pin,
+                    entity.name,
+                    self.unique_id,
+                )
 
     # -- Threading components
 
@@ -385,7 +352,7 @@ class MCP23017(threading.Thread):
 
         while self._run:
             with self:
-                # Read pin values for bank A and B from device only if there are associated callbacks (minimize # of I2C  transactions)
+                # Read pin values for bank A and B from device only if there are associated callbacks
                 input_state = self._cache["GPIO"]
                 if any(
                     hasattr(entity, "push_update") for entity in self._entities[0:8]
