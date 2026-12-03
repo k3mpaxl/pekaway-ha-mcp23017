@@ -67,15 +67,15 @@ class Mcp23017ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @callback
     def async_get_options_flow(config_entry):
         """Add support for config flow options."""
-        return Mcp23017OptionsFlowHandler(config_entry)
+        return Mcp23017OptionsFlowHandler()
 
 
 class Mcp23017OptionsFlowHandler(config_entries.OptionsFlow):
-    """MCP23017 config flow options."""
+    """MCP23017 config flow options.
 
-    def __init__(self, config_entry):
-        """Initialize options flow."""
-        self.config_entry = config_entry
+    Home Assistant provides ``self.config_entry`` itself since 2024.12;
+    assigning it explicitly raises an error since 2025.12.
+    """
 
     async def async_step_init(self, user_input=None):
         """Manage device options."""
