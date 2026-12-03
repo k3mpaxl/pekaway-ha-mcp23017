@@ -1,74 +1,80 @@
-# MCP23017 Digital I/O Expander — Home Assistant Integration
+<p align="center">
+  <img src="https://raw.githubusercontent.com/k3mpaxl/pekaway-ha-mcp23017/main/custom_components/mcp23017/brand/icon@2x.png" width="120" alt="MCP23017 I/O Expander">
+</p>
 
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
-[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-%E2%89%A52024.10-blue)](https://www.home-assistant.io/)
+# MCP23017 I/O Expander for Home Assistant
+
+**Eight inputs and eight relays from one chip, in one click.**
+
+Add an MCP23017 on your I²C bus: its 8 inputs become binary sensors and its 8 outputs become switches. One I²C address, no YAML, no per-pin setup. The defaults match the Pekaway VAN PI CORE board. One of the [Pekaway VAN PI CORE](https://github.com/k3mpaxl/pekaway-vanpi-homeassistant) integrations.
+
+[![Add to HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=k3mpaxl&repository=pekaway-ha-mcp23017&category=integration)
+
+[![Release](https://img.shields.io/github/v/release/k3mpaxl/pekaway-ha-mcp23017)](https://github.com/k3mpaxl/pekaway-ha-mcp23017/releases)
 [![Validate](https://github.com/k3mpaxl/pekaway-ha-mcp23017/actions/workflows/validate.yml/badge.svg)](https://github.com/k3mpaxl/pekaway-ha-mcp23017/actions/workflows/validate.yml)
-
-Control an **MCP23017** I/O expander via I²C — 8 binary sensor inputs and 8 relay switches.
-
-> Part of the [Pekaway VAN PI CORE](https://github.com/k3mpaxl/pekaway-vanpi-homeassistant) integration family.
->
-> Based on the work of [jpcornil-git](https://github.com/jpcornil-git/HA-mcp23017).
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-%E2%89%A52024.12-blue)](https://www.home-assistant.io/)
 
 ## Features
 
-- **One-click setup** — enter I²C address, all 16 entities are created automatically
+- **One-click setup** – enter the I²C address, all 16 entities appear
 - **8 inputs** as binary sensors (pins 0–7, active-low by default)
 - **8 outputs** as switches/relays (pins 8–15)
-- Configurable I²C address (default `0x20`)
 - Options: invert logic, pull mode, hardware sync
-- Entity names customizable in HA after setup
+- Entity names can be changed in Home Assistant afterwards
+- English and German UI
 
-## Prerequisites
+## Why you need it
 
-| | |
-|---|---|
-| **Hardware** | MCP23017 on I²C bus |
-| **Raspberry Pi** | `dtparam=i2c_vc=on`, `dtparam=i2c_arm=on` and `i2c-dev` module in `config.txt` |
-| **Home Assistant** | ≥ 2024.10 |
+| ❌ Without | ✅ With |
+| :--- | :--- |
+| One config entry per pin | One entry per chip, all 16 pins at once |
+| Inputs and relays live outside Home Assistant | Buttons, contacts and relays in dashboards and automations |
 
-> See the [VAN PI CORE setup guide](https://github.com/k3mpaxl/pekaway-vanpi-homeassistant#raspberry-pi-einrichtung) for detailed `config.txt` and I²C instructions.
+## Supported hardware
 
-## Installation via HACS
+| Hardware | Notes |
+| :--- | :--- |
+| MCP23017 on the I²C bus | default bus `1`, default address `0x20` (32) |
+| Pekaway VAN PI CORE board | the defaults (active-low inputs, pull-ups on) match it |
 
-1. **HACS** → **Integrations** → three dots → **Custom repositories**
-2. Add: `https://github.com/k3mpaxl/pekaway-ha-mcp23017` → **Integration**
-3. Install **MCP23017 Digital I/O Expander**, restart Home Assistant.
+Needs Home Assistant 2024.12 or newer, and on the Raspberry Pi `dtparam=i2c_vc=on`, `dtparam=i2c_arm=on` and the `i2c-dev` module – see the [VAN PI CORE setup guide](https://github.com/k3mpaxl/pekaway-vanpi-homeassistant#raspberry-pi-einrichtung).
 
-## Setup
+## Quick start
 
-1. **Settings → Devices & Services → + Add Integration**
-2. Search for **MCP23017**
-3. Enter the I²C address (default 32 = `0x20`) — done!
+1. Click **Add to HACS** above (or HACS → ⋮ → *Custom repositories* → `https://github.com/k3mpaxl/pekaway-ha-mcp23017`, category *Integration*), download, restart Home Assistant.
+2. **Settings → Devices & Services → Add integration → MCP23017**.
+3. Enter the I²C address (default 32 = `0x20`) – done.
 
 All 16 entities are created automatically:
+
 - `Input 1` – `Input 8` (binary sensors, pins 0–7)
 - `Relay 1` – `Relay 8` (switches, pins 8–15)
 
-Rename or disable individual entities via **Settings → Devices & Services → MCP23017 → Entities**.
+Rename or disable single entities under **Settings → Devices & Services → MCP23017 → Entities**.
 
 ## Options
 
-After setup, click **Configure** on the integration to adjust:
+After setup, click **Configure** on the integration:
 
 | Option | Default | Description |
-|---|---|---|
-| **Invert input logic** | On (active-low) | Invert binary sensor reading. Enable for the VAN PI CORE board. |
-| **Input pull mode** | UP | Internal pull-up or none for input pins. |
-| **Hardware sync** | On | Restore relay states from hardware after restart. |
+| :--- | :--- | :--- |
+| **Invert input logic** | On (active-low) | Inverts the binary sensor reading. Keep it on for the VAN PI CORE board. |
+| **Input pull mode** | UP | Internal pull-up or none for the input pins. |
+| **Hardware sync** | On | Restores the relay states from the hardware after a restart. |
 
-## Migration from v1.x
+## Good to know
 
-The previous version required adding each pin as a separate integration entry. Version 2.0 uses **one entry per MCP23017 chip** with all 16 pins configured automatically.
-
-1. Remove all existing MCP23017 entries in **Settings → Devices & Services**
-2. Re-add the integration — all entities will be recreated
+- This integration uses the domain `mcp23017`, the same as [jpcornil-git/HA-mcp23017](https://github.com/jpcornil-git/HA-mcp23017). **Install only one of the two.** If you come from that integration (one entry per pin), remove its entries and its HACS repository first, then add this one once per chip.
 
 ## Removal
 
-1. **Settings → Devices & Services** → click the integration → **Delete**
-2. Optionally uninstall via HACS.
+1. **Settings → Devices & Services** → open the integration → **Delete**.
+2. Optionally uninstall it in HACS.
+
+## Credits
+
+Based on [jpcornil-git/HA-mcp23017](https://github.com/jpcornil-git/HA-mcp23017), as carried on in [maxlin1's Pekaway repository](https://github.com/maxlin1/PekawayVANPICORE_homeassistant). All three projects are MIT licensed; the copyright notices are in [LICENSE](./LICENSE).
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+MIT – see [LICENSE](./LICENSE).
